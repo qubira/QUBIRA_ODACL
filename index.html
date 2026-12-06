@@ -1902,7 +1902,7 @@
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>
                 <span>Editar ficha</span>
               </button>
-              <button class="btn btn-gold btn-sm" onclick="window.print()">
+              <button class="btn btn-gold btn-sm" onclick="window.QubiraDoc ? QubiraDoc.imprimir({ titulo: 'Ficha registral societaria' }) : alert('Recarga la página para imprimir.')">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
                 <span>Imprimir Ficha Registral</span>
               </button>
@@ -2881,7 +2881,7 @@
       </div>
       <div class="modal-footer">
         <button class="btn btn-outline" onclick="copiarContratoCompleto()">📋 Copiar Todo</button>
-        <button class="btn btn-dark" onclick="window.print()">🖨️ Imprimir Contrato Oficial</button>
+        <button class="btn btn-dark" onclick="window.QubiraDoc ? QubiraDoc.imprimir({ titulo: 'Modelo de contrato' }) : alert('Recarga la página para imprimir.')">🖨️ Imprimir Contrato Oficial</button>
         <button class="btn btn-gold" onclick="cerrarModal('modal-modelo-contrato')">Cerrar</button>
       </div>
     </div>
@@ -8950,22 +8950,29 @@ function descargarDocumentoWord(opciones = {}) {
     </html>
   `;
 
-  const blob = new Blob(['\ufeff' + wordHtml], { type: 'application/msword;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `${title.replace(/[^a-zA-Z0-9_-]/g, '_')}.doc`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  // Copia controlada: 2FA + auditoría; marca de agua salvo contratos (CTR, se entregan a la contraparte)
+  if (!window.QubiraDoc) { alert('No se pudo cargar la verificación en dos pasos. Recarga la página.'); return; }
+  const codigoDoc = (wordHtml.match(/\b[A-Z]{2,5}-[A-Z]{3}(?:-\d{4})?-\d{2,}\b/) || [''])[0];
+  const metaDoc = { codigo: codigoDoc, titulo: title, externo: /-CTR-/.test(codigoDoc) };
+  QubiraDoc.descargar(metaDoc, traza => new Blob(['\ufeff' + (metaDoc.externo ? wordHtml : QubiraDoc.htmlWord(wordHtml, metaDoc, traza))], { type: 'application/msword;charset=utf-8' }),
+    `${title.replace(/[^a-zA-Z0-9_-]/g, '_')}.doc`);
 }
 
 // Imprimir o descargar como PDF (con respeto exacto de hojas A4 en iframe aislado)
 function imprimirOExportarPdf() {
+  // Imprimir / exportar a PDF pide 2FA y sale con marca de agua (doc-seguro.js)
+  if (!window.QubiraDoc) { alert('No se pudo cargar la verificación en dos pasos. Recarga la página.'); return; }
+  const titulo = document.getElementById('word-doc-title')?.value || 'Documento legal';
+  const cont = document.getElementById('a4-pages-container');
+  const codigoDoc = ((cont ? cont.innerText : '').match(/\b[A-Z]{2,5}-[A-Z]{3}(?:-\d{4})?-\d{2,}\b/) || [''])[0];
+  const metaDoc = { codigo: codigoDoc, titulo, externo: /-CTR-/.test(codigoDoc) };
+  QubiraDoc.exigir('imprimir', metaDoc).then(ok => { if (ok) imprimirOExportarPdfVerificado(ok, metaDoc); });
+}
+
+function imprimirOExportarPdfVerificado(ok, metaDoc) {
   const container = document.getElementById('a4-pages-container');
   if (!container) {
-    window.print();
+    QubiraDoc.imprimirConPermiso(ok, null, metaDoc);
     return;
   }
 
@@ -8974,7 +8981,7 @@ function imprimirOExportarPdf() {
 
   const sheets = container.querySelectorAll('.a4-page-sheet');
   if (!sheets.length) {
-    window.print();
+    QubiraDoc.imprimirConPermiso(ok, null, metaDoc);
     return;
   }
 
@@ -9026,6 +9033,7 @@ function imprimirOExportarPdf() {
     </head>
     <body>
       ${sheetsHtml}
+      ${metaDoc.externo ? '' : QubiraDoc.marcaImpresionHtml(ok.traza)}
     </body>
     </html>
   `);
@@ -9041,7 +9049,7 @@ function imprimirOExportarPdf() {
       printFrame.contentWindow.focus();
       printFrame.contentWindow.print();
     } catch(err) {
-      window.print();
+      QubiraDoc.imprimirConPermiso(ok, null, metaDoc);
     }
     setTimeout(() => {
       printFrame.remove();
@@ -9722,7 +9730,7 @@ function renderPanelCaso() {
 // Imprimir una plantilla: se abre en el editor (con su membrete) y se lanza la impresión
 function imprimirPlantilla(clave) {
   cargarPlantillaSeleccionada(clave);
-  setTimeout(() => { try { imprimirOExportarPdf(); } catch (e) { window.print(); } }, 900);
+  setTimeout(() => { try { imprimirOExportarPdf(); } catch (e) { console.error(e); } }, 900);
 }
 
 function editarCasoGestion(id) {
@@ -9913,5 +9921,6 @@ document.querySelectorAll('.modal-overlay').forEach(overlay => {
 <script src="https://api-qubira.onrender.com/api/public/notificaciones.js?v=20261121" data-token="qodacl_token,qubira_token" defer></script>
 
 <script src="./pie-modulo.js?v=1" data-token="qodacl_token,qubira_token" defer></script>
+<script src="https://api-qubira.onrender.com/api/public/doc-seguro.js" data-token="qodacl_token" data-modulo="ODACL" defer></script>
 </body>
 </html>
