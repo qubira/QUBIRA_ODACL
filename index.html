@@ -3518,7 +3518,14 @@ function irAlSiguienteCampo() {
 
 // Navegación a Hub Central y Logout
 document.getElementById('btn-hub-central').addEventListener('click', () => { window.location.href = HUB_URL; });
-document.getElementById('btn-logout').addEventListener('click', () => {
+document.getElementById('btn-logout').addEventListener('click', async () => {
+  const propia = localStorage.getItem('qodacl_token');
+  const sesion = propia || localStorage.getItem('qubira_token');
+  if (sesion) {
+    try { await fetch(QODACL_API_BASE + '/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + sesion } }); }
+    catch (_) { /* cerrar también la sesión local */ }
+  }
+  if (!propia) localStorage.removeItem('qubira_token');
   localStorage.removeItem('qodacl_token');
   localStorage.removeItem('qodacl_user');
   window.location.href = 'login.html';
